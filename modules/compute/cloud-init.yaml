@@ -1,0 +1,134 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - nodejs
+  - npm
+  - mysql-client
+  - nginx
+  - git
+
+write_files:
+  - path: /etc/systemd/system/epicbook-backend.service
+    content: |
+      [Unit]
+      Description=EpicBook Backend Service
+      After=network.target mysql.service
+
+      [Service]
+      Type=simple
+      User=azureuser
+      WorkingDirectory=/opt/epicbook
+      Environment="DATABASE_HOST=${mysql_fqdn}"
+      Environment="DATABASE_USER=${mysql_admin_user}"
+      Environment="DATABASE_PASSWORD=${mysql_admin_password}"
+      Environment="DATABASE_NAME=${database_name}"
+      Environment="PORT=3000"
+      ExecStart=/usr/bin/npm start
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+
+  - path: /etc/nginx/sites-available/epicbook
+    content: |
+      server {
+          listen 80;
+          server_name _;
+
+          root /opt/epicbook/public;
+
+          location / {
+              try_files $uri /index.html;
+          }
+
+          location /api {
+              proxy_pass http://localhost:3000;
+              proxy_http_version 1.1;
+              proxy_set_header Upgrade $http_upgrade;
+              proxy_set_header Connection 'upgrade';
+              proxy_set_header Host $host;
+              proxy_cache_bypass $http_upgrade;
+          }
+
+          error_page 403 /index.html;
+          error_page 404 /index.html;
+      }
+
+runcmd:
+  - git clone https://github.com/pravinmishraaws/theepicbook.git /opt/epicbook
+  - chown -R azureuser:azureuser /opt/epicbook
+  - cd /opt/epicbook && npm install
+  - cd /opt/epicbook && npm run build || echo "No frontend build found"
+  - ln -sf /etc/nginx/sites-available/epicbook /etc/nginx/sites-enabled/epicbook
+  - rm -f /etc/nginx/sites-enabled/default
+  - systemctl daemon-reload
+  - systemctl enable epicbook-backend
+  - systemctl start epicbook-backend
+  - systemctl restart nginx
+
+
+
+
+
+# #cloud-config
+# package_update: true
+# package_upgrade: true
+# packages:
+#   - nodejs
+#   - npm
+#   - mysql-client
+#   - nginx
+#   - git
+# write_files:
+#   - path: /etc/systemd/system/epicbook-backend.service
+#     content: |
+#       [Unit]
+#       Description=EpicBook Backend Service
+#       After=network.target mysql.service
+#       [Service]
+#       Type=simple
+#       User=azureuser
+#       WorkingDirectory=/opt/epicbook/backend
+#       Environment="DATABASE_HOST=${mysql_fqdn}"
+#       Environment="DATABASE_USER=${mysql_admin_user}"
+#       Environment="DATABASE_PASSWORD=${mysql_admin_password}"
+#       Environment="DATABASE_NAME=${database_name}"
+#       Environment="PORT=3000"
+#       ExecStart=/usr/bin/npm start
+#       Restart=on-failure
+#       [Install]
+#       WantedBy=multi-user.target
+#   - path: /etc/nginx/sites-available/epicbook
+#     content: |
+#       server {
+#           listen 80;
+#           server_name _;
+#           location / {
+#               root /opt/epicbook/frontend/build;
+#               try_files $uri /index.html;
+#           }
+#           location /api {
+#               proxy_pass http://localhost:3000;
+#               proxy_http_version 1.1;
+#               proxy_set_header Upgrade $http_upgrade;
+#               proxy_set_header Connection 'upgrade';
+#               proxy_set_header Host $host;
+#               proxy_cache_bypass $http_upgrade;
+#           }
+#       }
+# runcmd:
+#   - git clone https://github.com/pravinmishraaws/theepicbook.git /opt/epicbook
+#   - chown -R azureuser:azureuser /opt/epicbook
+#   - cd /opt/epicbook/backend && npm install
+#   - cd /opt/epicbook/frontend && npm install && npm run build
+#   - ln -s /etc/nginx/sites-available/epicbook /etc/nginx/sites-enabled/
+#   - rm /etc/nginx/sites-enabled/default
+#   - systemctl restart nginx
+#   - |
+#     until mysql -h ${mysql_fqdn} -u ${mysql_admin_user} -p${mysql_admin_password} -e "SELECT 1"; do
+#       echo "Waiting for MySQL to be ready..."
+#       sleep 10
+#     done
+#   - systemctl enable epicbook-backend
+#   - systemctl start epicbook-backend
